@@ -77,7 +77,7 @@
         </ion-item>
         <%/statuses%>
     </ion-radio-group>
-    <ion-button class="ion-margin" expand="block" core-site-plugins-new-content component="mod_attendance" method="mobile_view_activity" [args]="{cmid: <% cmid %>, courseid: <% courseid %>, sessid: <% sessid %>, status: status, studentpass: studentpass}">
+    <ion-button class="ion-margin" expand="block" core-site-plugins-new-content component="mod_attendance" method="mobile_view_activity" [args]="{cmid: <% cmid %>, courseid: <% courseid %>, sessid: <% sessid %>, status: status, studentpass: studentpass}" [preSets]="{getFromCache: 0, saveToCache: 0}" samePage="true">
         {{ 'plugin.mod_attendance.submitattendance' | translate }}
     </ion-button>
     <%/showstatuses%>

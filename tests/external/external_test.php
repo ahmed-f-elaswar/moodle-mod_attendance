@@ -364,6 +364,134 @@ final class external_test extends externallib_advanced_testcase {
     }
 
     /**
+     * Test teachers cannot record attendance via ws for a user who is not enrolled in the course.
+     *
+     * @covers \mod_attendance\external::update_user_status
+     * @return void
+     */
+    public function test_update_user_status_rejects_user_not_enrolled(): void {
+        $this->resetAfterTest(true);
+
+        $othercourse = $this->getDataGenerator()->create_course();
+        $outsider = $this->getDataGenerator()->create_and_enrol($othercourse, 'student');
+
+        $this->assert_mark_refused($this->sessions[0], $outsider->id, $this->teacher->id, $this->teacher_status());
+    }
+
+    /**
+     * Test teachers cannot record attendance via ws for a student whose enrolment is suspended.
+     *
+     * @covers \mod_attendance\external::update_user_status
+     * @return void
+     */
+    public function test_update_user_status_rejects_suspended_enrolment(): void {
+        $this->resetAfterTest(true);
+
+        $suspended = $this->getDataGenerator()->create_user();
+        $this->getDataGenerator()->enrol_user($suspended->id, $this->course->id, 'student', 'manual', 0, 0, ENROL_USER_SUSPENDED);
+
+        $this->assert_mark_refused($this->sessions[0], $suspended->id, $this->teacher->id, $this->teacher_status());
+    }
+
+    /**
+     * Test teachers can record attendance via ws in a group session only for members of its group.
+     *
+     * @covers \mod_attendance\external::update_user_status
+     * @return void
+     */
+    public function test_update_user_status_requires_session_group_membership(): void {
+        global $DB;
+        $this->resetAfterTest(true);
+
+        $group = $this->getDataGenerator()->create_group(['courseid' => $this->course->id]);
+        $member = $this->students[0];
+        $nonmember = $this->students[1];
+        $this->getDataGenerator()->create_group_member(['groupid' => $group->id, 'userid' => $member->id]);
+        $session = $this->add_group_session($group->id);
+        $statusid = $this->teacher_status();
+
+        $this->assert_mark_refused($session, $nonmember->id, $this->teacher->id, $statusid);
+
+        mod_attendance_external::update_user_status($session->id, $member->id, $this->teacher->id, $statusid, $session->statusset);
+        $this->assertEquals(
+            $statusid,
+            $DB->get_field('attendance_log', 'statusid', ['sessionid' => $session->id, 'studentid' => $member->id])
+        );
+    }
+
+    /**
+     * Test students cannot mark themselves via ws in a group session of a group they do not belong to.
+     *
+     * @covers \mod_attendance\external::update_user_status
+     * @return void
+     */
+    public function test_update_user_status_self_mark_requires_session_group_membership(): void {
+        $this->resetAfterTest(true);
+        set_config('studentscanmark', 1, 'attendance');
+
+        $group = $this->getDataGenerator()->create_group(['courseid' => $this->course->id]);
+        $student = $this->students[0];
+        $session = $this->add_group_session($group->id, true);
+        [$statuses] = $this->attendance->get_student_statuses($session);
+        $this->assertNotEmpty($statuses);
+
+        $this->setUser($student);
+        $this->assert_mark_refused($session, $student->id, $student->id, array_key_first($statuses));
+    }
+
+    /**
+     * Returns a status that teachers can record in the default status set.
+     *
+     * @return int
+     */
+    private function teacher_status(): int {
+        return array_key_first(attendance_get_statuses($this->attendance->id, true, 0));
+    }
+
+    /**
+     * Adds an open session for one group.
+     *
+     * @param int $groupid
+     * @param bool $studentscanmark
+     * @return stdClass the session record
+     */
+    private function add_group_session(int $groupid, bool $studentscanmark = false): stdClass {
+        global $DB;
+        $session = clone $this->sessions[0];
+        unset($session->id);
+        $session->groupid = $groupid;
+        $session->sessdate = time() - MINSECS;
+        $session->studentscanmark = (int) $studentscanmark;
+        $this->attendance->add_sessions([$session]);
+        return $DB->get_record('attendance_sessions', ['id' => $session->id], '*', MUST_EXIST);
+    }
+
+    /**
+     * Calls update_user_status and asserts that it refuses the user and stores no mark.
+     *
+     * @param stdClass $session
+     * @param int $studentid
+     * @param int $takenbyid
+     * @param int $statusid
+     * @return void
+     */
+    private function assert_mark_refused(stdClass $session, int $studentid, int $takenbyid, int $statusid): void {
+        global $DB;
+        $refusal = null;
+        try {
+            mod_attendance_external::update_user_status($session->id, $studentid, $takenbyid, $statusid, $session->statusset);
+        } catch (\Throwable $e) {
+            $refusal = $e;
+        }
+        $this->assertFalse(
+            $DB->record_exists('attendance_log', ['sessionid' => $session->id, 'studentid' => $studentid]),
+            'update_user_status stored a mark for a user who is not on the attendance list of the session.'
+        );
+        $this->assertInstanceOf(\core\exception\invalid_parameter_exception::class, $refusal);
+        $this->assertStringContainsString('not on the attendance list', $refusal->debuginfo);
+    }
+
+    /**
      * Test adding new attendance record via ws.
      *
      * @covers \mod_attendance\external::add_attendance

@@ -111,10 +111,21 @@ class mobile {
             $keys = array_keys($args);
             $userkeys = preg_grep("/status\d+/", $keys);
             if (!empty($userkeys)) { // If this is a post from the teacher form.
+                // Only take attendance for a session of this activity and the users its teacher form lists.
+                $takesession = $DB->get_record('attendance_sessions', ['id' => $sessid, 'attendanceid' => $attendance->id]);
+                if (!$takesession) {
+                    throw new \invalid_parameter_exception('Invalid session id: the session is not in this activity.');
+                }
+                $roster = $att->get_users($takesession->groupid, 0);
                 // Build data to pass to take_from_form_data.
                 $formdata = new \stdClass();
                 foreach ($userkeys as $uk) {
                     $userid = str_replace('status', '', $uk);
+                    if (!array_key_exists($userid, $roster)) {
+                        throw new \invalid_parameter_exception(
+                            'Invalid user id: the user is not on the attendance list of this session.'
+                        );
+                    }
                     $status = $args[$uk];
                     $formdata->{'remarks' . $userid} = '';
                     $formdata->{'user' . $userid} = $status;

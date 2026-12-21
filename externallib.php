@@ -563,6 +563,15 @@ class mod_attendance_external extends external_api {
         $student = $DB->get_record('user', ['id' => $params['studentid']], '*', MUST_EXIST);
         $takenby = $DB->get_record('user', ['id' => $params['takenbyid']], '*', MUST_EXIST);
 
+        // Only users on the session's attendance list can be marked: an active enrolment in the course with the
+        // capability to be listed in this activity and, for a group session, membership of the session's group.
+        if (
+            !is_enrolled($context, $student, 'mod/attendance:canbelisted', true) ||
+            (!empty($session->groupid) && !groups_is_member($session->groupid, $student->id))
+        ) {
+            throw new invalid_parameter_exception('Invalid student id: the user is not on the attendance list of this session.');
+        }
+
         $attrecord = $DB->get_record('attendance', ['id' => $session->attendanceid], '*', MUST_EXIST);
         $course = get_course($cm->course);
         $att = new mod_attendance_structure($attrecord, $cm, $course, $context);
